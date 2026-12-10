@@ -1,4 +1,4 @@
-// Securely request the existing GitHub Actions Telegram inbox worker. MFA is checked before sync dispatch.
+// Securely dispatch Telegram handler identity lookups only. Inbox sync and messaging have been removed.
 // Required Supabase Edge Function secrets:
 // GITHUB_TOKEN (fine-grained token with Actions: write for partnermbp/MBP_attendance)
 // SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
@@ -45,8 +45,8 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const body = await req.json().catch(() => ({}));
-    const lookupOnly = body?.action === "lookup_only";
-    if (lookupOnly) {
+    if (body?.action !== "lookup_only") return json(410, { error: "Corporate Telegram Inbox sync and messaging have been removed." });
+    {
       const token = authorization.slice("Bearer ".length);
       let sessionId = "";
       try {
@@ -62,9 +62,6 @@ Deno.serve(async (req: Request) => {
         .gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (challengeError || !challenge) return json(403, { error: "The pending Telegram login challenge has expired. Sign in again." });
-    } else {
-      const { data: mfaApproved, error: mfaError } = await userClient.rpc("is_auth_mfa_current");
-      if (mfaError || mfaApproved !== true) return json(403, { error: "Complete secure login verification first." });
     }
     const { data: profile, error: profileError } = await adminClient
       .from("profiles")
@@ -96,7 +93,7 @@ Deno.serve(async (req: Request) => {
     }
     const runsData = await runsResponse.json();
     const activeRun = (runsData.workflow_runs ?? []).find((run: any) => run.status === "queued" || run.status === "in_progress");
-    if (activeRun && !lookupOnly) {
+    if (activeRun) {
       return json(200, { ok: true, running: true, message: "A Telegram sync is already queued or running." });
     }
 
@@ -105,7 +102,7 @@ Deno.serve(async (req: Request) => {
       {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: "main", inputs: { mode: lookupOnly ? "lookup_only" : "full" } }),
+        body: JSON.stringify({ ref: "main", inputs: { mode: "lookup_only" } }),
       },
     );
 
@@ -115,7 +112,7 @@ Deno.serve(async (req: Request) => {
       return json(502, { error: "GitHub could not start the Telegram worker. Check the server token permissions and workflow configuration." });
     }
 
-    return json(200, { ok: true, running: true, message: lookupOnly ? "Telegram handler lookup requested." : "Telegram sync requested." });
+    return json(200, { ok: true, running: true, message: "Telegram handler lookup requested." });
   } catch (_error) {
     console.error("Unexpected error while requesting Telegram sync.");
     return json(500, { error: "Could not start Telegram sync due to a server error." });
