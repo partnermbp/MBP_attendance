@@ -1,31 +1,21 @@
-name: Telegram human-account inbox poll
+name: Telegram handler identity lookup
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/telegram/**'
-      - '.github/workflows/telegram-inbox-poll.yml'
-  schedule:
-    # Offset away from the top of the hour to reduce GitHub Actions schedule congestion.
-    # Five minutes is the shortest supported interval; actual starts can still be delayed.
-    - cron: "2-59/5 * * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run the full inbox sync or only resolve Telegram handler requests"
+        description: "Resolve queued Telegram handler identity checks"
         required: false
         type: choice
         options:
-          - full
           - lookup_only
-        default: full
+        default: lookup_only
 
 permissions:
   contents: read
 
 concurrency:
-  group: telegram-human-account-inbox-poll
+  group: telegram-handler-identity-lookup
   cancel-in-progress: false
 
 jobs:
@@ -74,15 +64,3 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - name: Poll inbox and deliver queued replies
-        if: steps.config.outputs.configured == 'true' && inputs.mode != 'lookup_only'
-        run: python scripts/telegram/poll_inbox.py
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-          TELEGRAM_SESSION_STRING: ${{ secrets.TELEGRAM_SESSION_STRING }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          TELEGRAM_MAX_DIALOGS: "500"
-          TELEGRAM_MESSAGES_PER_DIALOG: "30"
