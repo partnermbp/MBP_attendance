@@ -1,4 +1,3 @@
-import TelegramHumanInbox from './TelegramHumanInbox';
 import KnowMore from './KnowMore';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
@@ -70,7 +69,7 @@ export default function ManagementTools({ supabase, profile, profiles, page = 'a
   supabase: SupabaseClient | null;
   profile: Person | null;
   profiles: Person[];
-  page?: 'all' | 'team' | 'team-roles' | 'team-links' | 'team-assignments' | 'team-invitations' | 'telegram-human' | 'telegram-analytics';
+  page?: 'all' | 'team' | 'team-roles' | 'team-links' | 'team-assignments' | 'team-invitations' | 'telegram-analytics';
 }) {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [managerId, setManagerId] = useState('');
@@ -123,7 +122,6 @@ export default function ManagementTools({ supabase, profile, profiles, page = 'a
     return technicalFailure && !isAdminAccount ? 'Oops ! something was wrong, we are working on it' : next;
   });
   const [assignmentNotice, setAssignmentNotice] = useState('');
-  const [humanAccessIds, setHumanAccessIds] = useState<Set<string>>(() => new Set());
   const [activeMedia, setActiveMedia] = useState<{ url: string; mime: string; name: string } | null>(null);
   const [mediaLoading, setMediaLoading] = useState('');
   const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
@@ -311,15 +309,6 @@ export default function ManagementTools({ supabase, profile, profiles, page = 'a
     const interval = window.setInterval(() => { void refreshAnalyticsOptions(); }, 20000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [supabase, profile?.id, page, selectedTeamLeader, selectedGroupOwner]);
-  useEffect(() => {
-    if (!supabase || !isAdmin || !(page === 'team' || page === 'team-roles')) return;
-    let cancelled = false;
-    void supabase.from('telegram_human_access').select('profile_id').then(({ data, error }) => {
-      if (!cancelled && !error) setHumanAccessIds(new Set((data ?? []).map((row: { profile_id: string }) => row.profile_id)));
-      if (error) setNotice(current => current || 'Could not load Corporate Telegram Inbox permissions: ' + error.message);
-    });
-    return () => { cancelled = true; };
-  }, [supabase, isAdmin, page]);
   useEffect(() => {
     const container = groupMessagesContainerRef.current;
     const restore = groupScrollRestoreRef.current;
@@ -598,22 +587,10 @@ export default function ManagementTools({ supabase, profile, profiles, page = 'a
   }
 
   return <section style={panel}>
-    {page !== 'telegram-human' && page !== 'telegram-analytics' && <>
+    {page !== 'telegram-analytics' && <>
     {page === 'team' && <>
     <h2 style={{ marginTop: 0 }}>{isAdmin ? 'Team management' : 'My team'}</h2>
     <KnowMore>Manager access follows saved reporting assignments and database permissions.</KnowMore>
-    </>}
-    {isAdmin && (page === 'team' || page === 'team-roles') && <>
-      <h3>Corporate Telegram Inbox access</h3>
-      <KnowMore>Only active Telemarketing accounts can receive this permission. Eligibility is removed if the account role changes.</KnowMore>
-      <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}>
-        <thead><tr><th style={cell}>Telemarketing manager</th><th style={cell}>Access</th><th style={cell}>Permission</th></tr></thead>
-        <tbody>{profiles.filter(p=>p.active && p.role.toLowerCase().replaceAll('_',' ')==='telemarketing').map(person=><tr key={'human-access-'+person.id}>
-          <td style={cell}>{person.full_name || person.email || person.id}</td>
-          <td style={cell}><span style={{color:humanAccessIds.has(person.id)?'#16a34a':'#98a2b3',fontWeight:700}}>{humanAccessIds.has(person.id)?'Enabled':'Disabled'}</span></td>
-          <td style={cell}><button type="button" style={button} disabled={loading} onClick={async()=>{if(!supabase)return;setLoading(true);setNotice('');const enabled=humanAccessIds.has(person.id);const result=enabled?await supabase.from('telegram_human_access').delete().eq('profile_id',person.id):await supabase.from('telegram_human_access').insert({profile_id:person.id,granted_by:profile?.id});if(result.error)setNotice('Could not '+(enabled?'revoke':'grant')+' Human Telegram access: '+result.error.message);else{setHumanAccessIds(current=>{const next=new Set(current);if(enabled)next.delete(person.id);else next.add(person.id);return next;});setNotice('Human Telegram access '+(enabled?'revoked':'enabled')+' for '+(person.full_name||person.email||'this manager')+'.');}setLoading(false);}}>{humanAccessIds.has(person.id)?'Revoke access':'Enable access'}</button></td>
-        </tr>)}</tbody></table></div>
-      {!profiles.some(p=>p.active && p.role.toLowerCase().replaceAll('_',' ')==='telemarketing')&&<p style={muted}>No active Telemarketing managers are registered.</p>}
     </>}
     {isAdmin && (page === 'team' || page === 'team-roles') && <>
       <h3>Employee role management</h3>
@@ -793,7 +770,6 @@ export default function ManagementTools({ supabase, profile, profiles, page = 'a
       </>}
     </>}
     </>}
-    {page === 'telegram-human' && <TelegramHumanInbox supabase={supabase} profile={profile} profiles={profiles} />}
     {page === 'telegram-analytics' && <>
     <h2 style={{marginTop:0}}>Telegram group analytics</h2>
     <KnowMore>Metrics begin after the analytics bot is added and receives new group messages. Telegram bots cannot read earlier group history or provide group read receipts.</KnowMore>
