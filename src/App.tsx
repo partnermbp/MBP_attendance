@@ -665,6 +665,12 @@ export default function App() {
   const [profileReady, setProfileReady] = useState(false);
   const [session, setSession] = useState<Session | null>(null);  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [migrationActivationStage, setMigrationActivationStage] = useState<'none'|'verify'|'password'>('none');
+  const [migrationActivationTicket, setMigrationActivationTicket] = useState('');
+  const [migrationTelegramOtp, setMigrationTelegramOtp] = useState('');
+  const [migrationEmailOtp, setMigrationEmailOtp] = useState('');
+  const [migrationNewPassword, setMigrationNewPassword] = useState('');
+  const [migrationConfirmPassword, setMigrationConfirmPassword] = useState('');
   const [telegramOtp, setTelegramOtp] = useState('');
   const [emailOtp, setEmailOtp] = useState('');
   const [emailOtpRequested, setEmailOtpRequested] = useState(false);
@@ -1431,6 +1437,75 @@ export default function App() {
     }
   }
 
+  async function startMigrationActivation(loginId: string) {
+    const { data, error } = await supabase!.functions.invoke('crm-first-login-activation', {
+      body: { action: 'start', login_id: loginId },
+    });
+    if (error || !data?.ok || !data?.challenge_ticket) {
+      setMessage(data?.error || (data?.already_activated ? 'This account is already activated. Check your password and try again.' : error?.message) || 'If this account is eligible, verification instructions will be sent to its registered contacts.');
+      return;
+    }
+    setMigrationActivationTicket(data.challenge_ticket);
+    setMigrationTelegramOtp('');
+    setMigrationEmailOtp('');
+    setMigrationActivationStage('verify');
+    setMessage('Verification codes have been sent to your registered Telegram and corporate email.');
+  }
+
+  async function handleMigrationActivationVerify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !migrationActivationTicket) return;
+    if (!/^\\d{6}$/.test(migrationTelegramOtp) || !/^\\d{6}$/.test(migrationEmailOtp)) {
+      setMessage('Enter both six-digit verification codes.');
+      return;
+    }
+    setBusy(true); setMessage('');
+    try {
+      const [tg, em] = await Promise.all([
+        supabase.functions.invoke('crm-first-login-activation', { body: { action: 'verify', challenge_ticket: migrationActivationTicket, channel: 'telegram', otp: migrationTelegramOtp } }),
+        supabase.functions.invoke('crm-first-login-activation', { body: { action: 'verify', challenge_ticket: migrationActivationTicket, channel: 'email', otp: migrationEmailOtp } }),
+      ]);
+      if (tg.error || !tg.data?.verified || em.error || !em.data?.verified) {
+        setMessage(tg.data?.error || tg.error?.message || em.data?.error || em.error?.message || 'One or both verification codes were not accepted.');
+        return;
+      }
+      setMigrationActivationStage('password');
+      setMessage('Both identities verified. Create your new CRM password.');
+    } catch {
+      setMessage('Verification could not be completed. Please try again.');
+    } finally { setBusy(false); }
+  }
+
+  async function handleMigrationActivationPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !migrationActivationTicket) return;
+    if (migrationNewPassword.length < 12 || migrationNewPassword.length > 128) {
+      setMessage('Use a password between 12 and 128 characters.');
+      return;
+    }
+    if (migrationNewPassword !== migrationConfirmPassword) {
+      setMessage('The passwords do not match.');
+      return;
+    }
+    setBusy(true); setMessage('');
+    try {
+      const { data, error } = await supabase.functions.invoke('crm-first-login-activation', {
+        body: { action: 'activate', challenge_ticket: migrationActivationTicket, new_password: migrationNewPassword },
+      });
+      if (error || !data?.activated) {
+        setMessage(data?.error || error?.message || 'Password setup could not be completed.');
+        return;
+      }
+      setMigrationActivationStage('none');
+      setMigrationActivationTicket('');
+      setMigrationNewPassword(''); setMigrationConfirmPassword('');
+      setPassword('');
+      setMessage('Your account is activated. Sign in with your new password to continue.');
+    } catch {
+      setMessage('Account activation could not be completed. Please try again.');
+    } finally { setBusy(false); }
+  }
+
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
@@ -1451,7 +1526,7 @@ export default function App() {
           }).catch((auditError) => console.warn('Failed-password audit could not be submitted:', auditError));
         }
         mfaLoginInProgressRef.current = false;
-        setMessage(error?.message || 'Unable to establish your login session. Please try again.');
+        await startMigrationActivation(normalizedEmail);
         return;
       }
       setSession(authData.session);
@@ -2826,7 +2901,21 @@ export default function App() {
           <h1>Welcome back</h1>
           <KnowMore>Use your registered work email and password. Email and Telegram verification may be required to protect your account.</KnowMore>
 
-          {!otpRequested && !emailOtpRequested ? <form onSubmit={handleLogin}>
+          {migrationActivationStage === 'verify' ? <form onSubmit={handleMigrationActivationVerify}>
+            <p>First login after the CRM migration · Enter the codes sent to your registered Telegram and corporate email.</p>
+            <label htmlFor="migration-telegram-otp">Telegram OTP</label>
+            <input id="migration-telegram-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationTelegramOtp} onChange={e=>setMigrationTelegramOtp(e.target.value.replace(/\\D/g,'').slice(0,6))} style={inputStyle}/>
+            <label htmlFor="migration-email-otp" style={{display:'block',marginTop:12}}>Corporate email OTP</label>
+            <input id="migration-email-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationEmailOtp} onChange={e=>setMigrationEmailOtp(e.target.value.replace(/\\D/g,'').slice(0,6))} style={inputStyle}/>
+            <button type="submit" disabled={busy || migrationTelegramOtp.length!==6 || migrationEmailOtp.length!==6} style={{...buttonStyle,width:'100%',marginTop:14}}>{busy?'Verifying…':'Verify both codes'}</button>
+          </form> : migrationActivationStage === 'password' ? <form onSubmit={handleMigrationActivationPassword}>
+            <p>Both identities are verified. Create a new password for your migrated account.</p>
+            <label htmlFor="migration-new-password">New password (at least 12 characters)</label>
+            <input id="migration-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={migrationNewPassword} onChange={e=>setMigrationNewPassword(e.target.value)} style={inputStyle}/>
+            <label htmlFor="migration-confirm-password" style={{display:'block',marginTop:12}}>Confirm new password</label>
+            <input id="migration-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={migrationConfirmPassword} onChange={e=>setMigrationConfirmPassword(e.target.value)} style={inputStyle}/>
+            <button type="submit" disabled={busy} style={{...buttonStyle,width:'100%',marginTop:14}}>{busy?'Saving password…':'Set password'}</button>
+          </form> : !otpRequested && !emailOtpRequested ? <form onSubmit={handleLogin}>
             <label htmlFor="email">Login ID / work email</label>
             <input id="email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} style={inputStyle}/>
             <label htmlFor="login-password" style={{display:'block',marginTop:14}}>Password</label>
