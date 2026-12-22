@@ -1455,7 +1455,7 @@ export default function App() {
   async function handleMigrationActivationVerify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !migrationActivationTicket) return;
-    if (!/^\\d{6}$/.test(migrationTelegramOtp) || !/^\\d{6}$/.test(migrationEmailOtp)) {
+    if (!/^\d{6}$/.test(migrationTelegramOtp) || !/^\d{6}$/.test(migrationEmailOtp)) {
       setMessage('Enter both six-digit verification codes.');
       return;
     }
@@ -2904,9 +2904,9 @@ export default function App() {
           {migrationActivationStage === 'verify' ? <form onSubmit={handleMigrationActivationVerify}>
             <p>First login after the CRM migration · Enter the codes sent to your registered Telegram and corporate email.</p>
             <label htmlFor="migration-telegram-otp">Telegram OTP</label>
-            <input id="migration-telegram-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationTelegramOtp} onChange={e=>setMigrationTelegramOtp(e.target.value.replace(/\\D/g,'').slice(0,6))} style={inputStyle}/>
+            <input id="migration-telegram-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationTelegramOtp} onChange={e=>setMigrationTelegramOtp(e.target.value.replace(/\D/g,'').slice(0,6))} style={inputStyle}/>
             <label htmlFor="migration-email-otp" style={{display:'block',marginTop:12}}>Corporate email OTP</label>
-            <input id="migration-email-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationEmailOtp} onChange={e=>setMigrationEmailOtp(e.target.value.replace(/\\D/g,'').slice(0,6))} style={inputStyle}/>
+            <input id="migration-email-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={migrationEmailOtp} onChange={e=>setMigrationEmailOtp(e.target.value.replace(/\D/g,'').slice(0,6))} style={inputStyle}/>
             <button type="submit" disabled={busy || migrationTelegramOtp.length!==6 || migrationEmailOtp.length!==6} style={{...buttonStyle,width:'100%',marginTop:14}}>{busy?'Verifying…':'Verify both codes'}</button>
           </form> : migrationActivationStage === 'password' ? <form onSubmit={handleMigrationActivationPassword}>
             <p>Both identities are verified. Create a new password for your migrated account.</p>
